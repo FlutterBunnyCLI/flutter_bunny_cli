@@ -56,6 +56,7 @@ brew install flutter_bunny
 | `update` | Update Flutter Bunny CLI |
 | `config` | Manage configuration settings |
 | `doctor` | Check Flutter project health |
+| `flutter` | List supported Flutter versions and switch a project between them |
 
 Run `flutter_bunny help <command>` for detailed usage.
 
@@ -69,15 +70,57 @@ flutter_bunny create app
 
 You'll be guided through selecting:
 
-- Project name and organization
+- Project name
+- Flutter version (3.32 to 3.50)
 - Architecture pattern (Clean Architecture, MVVM, MVC)
 - State management (Provider, Riverpod, Bloc, etc.)
 - Features and modules to include
+- API client for the network layer (Dio, HTTP, Retrofit, Chopper, GraphQL)
+- Build flavors (none, `dev, staging, prod`, `dev, prod`, `dev, qa, staging, prod`, or your own names)
 
-_Example with specific options:_
+Every choice also has a flag, so the command can run without prompts (in CI or from an AI agent):
 
 ```bash
-flutter_bunny create app --name my_awesome_app --architecture clean_architecture --state-management riverpod
+flutter_bunny create app --no-interactive --yes \
+  --name my_awesome_app \
+  --flutter-version 3.44 \
+  --architecture clean_architecture \
+  --state-management riverpod \
+  --features authentication,settings \
+  --modules network_layer,theme_manager \
+  --api-client retrofit \
+  --flavors dev,staging,prod
+```
+
+| Option | Values |
+|:---|:---|
+| `--flutter-version` | `3.32` to `3.50` (minor line or full version). Versions other than the Flutter on your PATH are installed and pinned with [FVM](https://fvm.app) |
+| `--architecture` | `clean_architecture`, `mvvm`, `mvc` |
+| `--state-management` | `provider`, `riverpod`, `bloc`, `getx`, `mobx`, `redux` |
+| `--features` | `authentication`, `user_profile`, `settings`, `dashboard` |
+| `--modules` | `network_layer`, `localization`, `push_notifications`, `theme_manager` |
+| `--api-client` | `dio`, `http`, `retrofit`, `chopper`, `graphql` |
+| `--flavors` | Comma-separated names, first is the default, or `none` |
+| `--yes`, `-y` | Skip the confirmation prompt |
+| `--no-interactive` | Use flags and defaults, never prompt |
+
+### Flavors
+
+With flavors, each environment gets its own Android application ID suffix and iOS bundle ID (production has none), app name, Xcode scheme, and `.env.<flavor>` file. The first flavor is the default, so plain `flutter run` keeps working:
+
+```bash
+flutter run                      # default flavor
+flutter run --flavor staging
+flutter build appbundle --flavor prod
+```
+
+In Dart, `AppConfig.current` (in `lib/core/config/app_config.dart`) tells you the running flavor. Set `API_BASE_URL` in a flavor's `.env` file to point the network layer at that environment. VS Code launch configurations for each flavor are included.
+
+### Switching Flutter versions
+
+```bash
+flutter_bunny flutter list        # supported versions, installed and pinned
+flutter_bunny flutter use 3.44    # install with FVM, pin in .fvmrc, update the Dart SDK constraint, pub get
 ```
 
 ---

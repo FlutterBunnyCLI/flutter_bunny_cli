@@ -4,6 +4,8 @@ import 'package:mason_logger/mason_logger.dart';
 import 'package:path/path.dart' as p;
 import 'package:universal_io/io.dart';
 
+import 'flutter_releases.dart';
+
 /// Finds and drives the Flutter SDKs on this machine: the `flutter` on PATH
 /// and, when installed, the SDKs managed by FVM.
 class FlutterSdk {
@@ -132,6 +134,95 @@ class FlutterSdk {
     final file = File(p.join(projectDir, '.fvmrc'));
     if (!file.existsSync()) return null;
     return _decodeObject(file.readAsStringSync())?['flutter'] as String?;
+  }
+
+  /// Problems this machine's toolchain will have building [release], with
+  /// the fix for each. Empty when nothing is known to break.
+  Future<List<String>> toolchainWarnings(FlutterRelease release) async {
+    final warnings = <String>[];
+
+    // Flutter before 3.44 creates projects with Gradle 8, which can't run on
+    // the Java 25 that current Android Studio bundles (24 for Gradle < 8.14).
+    final java = await javaMajorVersion();
+    final maxJava = compareVersions(release.version, '3.38') >= 0 ? 24 : 23;
+    if (java != null &&
+        compareVersions(release.version, '3.44') < 0 &&
+        java > maxJava) {
+      warnings.add(
+        'Android builds on Flutter ${release.minorLine} need JDK 17 or 21, but '
+        'Flutter will use Java $java. Install JDK 21 (for example '
+        '`brew install --cask temurin@21`) and run '
+        '`flutter config --jdk-dir <path-to-jdk-21>`; that JDK also works '
+        'with newer Flutter versions.',
+      );
+    }
+
+    // Before 3.44, Flutter's simulator framework fails Xcode 27's
+    // architecture check (seen on 3.32 and 3.38).
+    final xcode = await xcodeMajorVersion();
+    if (xcode != null &&
+        xcode >= 27 &&
+        compareVersions(release.version, _oldestForXcode27) < 0) {
+      warnings.add(
+        'iOS simulator builds on Flutter ${release.minorLine} fail with Xcode '
+        '$xcode (Flutter.framework "does not contain architectures"). Use '
+        'Flutter $_oldestForXcode27 or newer for iOS, or Xcode 26 or older.',
+      );
+    }
+    return warnings;
+  }
+
+  /// Oldest Flutter release verified to build for iOS on Xcode 27.
+  static const _oldestForXcode27 = '3.44';
+
+  /// Major version of the JDK Flutter uses for Android builds.
+  Future<int?> javaMajorVersion() async {
+    String? javaHome;
+    try {
+      final config = await Process.run(
+        'flutter',
+        ['config', '--list'],
+        runInShell: true,
+      );
+      javaHome = RegExp(r'jdk-dir:\s*(\S+)')
+          .firstMatch(config.stdout.toString())
+          ?.group(1);
+    } on ProcessException {
+      // Fall through to the defaults below.
+    }
+
+    final candidates = [
+      if (javaHome != null && javaHome != '(Not') p.join(javaHome, 'bin', 'java'),
+      '/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java',
+      if (Platform.environment['JAVA_HOME'] case final home?)
+        p.join(home, 'bin', 'java'),
+      'java',
+    ];
+    for (final java in candidates) {
+      if (java != 'java' && !File(java).existsSync()) continue;
+      try {
+        final result = await Process.run(java, ['-version'], runInShell: true);
+        final match = RegExp(r'version "(\d+)')
+            .firstMatch('${result.stderr}${result.stdout}');
+        if (match != null) return int.parse(match.group(1)!);
+      } on ProcessException {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  /// Installed Xcode major version (macOS only).
+  Future<int?> xcodeMajorVersion() async {
+    if (!Platform.isMacOS) return null;
+    try {
+      final result = await Process.run('xcodebuild', ['-version']);
+      final match =
+          RegExp(r'Xcode (\d+)').firstMatch(result.stdout.toString());
+      return match == null ? null : int.parse(match.group(1)!);
+    } on ProcessException {
+      return null;
+    }
   }
 
   static String get _homeDirectory =>

@@ -136,6 +136,11 @@ mixin ArgParserConfiguration {
             '3.38.10 (3.32 to 3.50). Other than the Flutter on PATH, '
             'versions are installed and pinned with FVM. Prompts when omitted.',
       )
+      ..addOption(
+        'flavors',
+        help: 'Comma-separated build flavors, first is the default '
+            '(e.g. dev,staging,prod), or "none". Prompts when omitted.',
+      )
       ..addFlag(
         'yes',
         abbr: 'y',

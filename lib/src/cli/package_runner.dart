@@ -70,9 +70,16 @@ class PackageRunner {
             dir: cwd,
             log: logger,
           );
+          if (result.exitCode == 0) {
+            installProgress.complete();
+          } else {
+            installProgress.fail('"flutter pub get" failed in $path');
+            logger.err('${result.stderr}');
+          }
           return result;
-        } finally {
-          installProgress.complete();
+        } catch (_) {
+          installProgress.fail('"flutter pub get" failed in $path');
+          rethrow;
         }
       },
       cwd: cwd,
@@ -110,13 +117,27 @@ class PackageRunner {
 
     try {
       final (flutter, prefix) = await FlutterSdk.flutterInvocation(cwd);
-      final result = await cliRunner.runCommand(
+      var result = await cliRunner.runCommand(
         flutter,
         [...prefix, ...arguments],
         dir: cwd,
         log: logger,
         shouldThrowOnError: false,
       );
+
+      // Some Flutter SDKs can't AOT-compile the build script ("does not
+      // support build hooks"); build_runner works in JIT mode there.
+      if (result.exitCode != 0 &&
+          '${result.stdout}${result.stderr}'
+              .contains('does not support build hooks')) {
+        result = await cliRunner.runCommand(
+          flutter,
+          [...prefix, ...arguments, '--force-jit'],
+          dir: cwd,
+          log: logger,
+          shouldThrowOnError: false,
+        );
+      }
 
       if (result.exitCode != 0) {
         buildProgress.fail('Build runner failed: ${result.stderr}');

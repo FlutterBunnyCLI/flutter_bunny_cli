@@ -139,7 +139,10 @@ class _UseCommand extends Command<int> {
       _logger.info('Set environment.sdk to ${release.dartConstraint} in pubspec.yaml');
     }
 
-    for (final warning in _nativeWarnings(projectDir, release)) {
+    for (final warning in [
+      ..._nativeWarnings(projectDir, release),
+      ...await sdk.toolchainWarnings(release),
+    ]) {
       _logger.warn(warning);
     }
 

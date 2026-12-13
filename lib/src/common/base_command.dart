@@ -63,6 +63,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   /// The API client chosen for the Network Layer module, if selected.
   String? _apiClient;
 
+  /// Build flavors, first is the default. Empty means no flavors.
+  List<String> _flavors = const [];
+
   /// The Flutter release the project is created with.
   FlutterRelease? _flutterRelease;
 
@@ -115,6 +118,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     final modules = await _promptModules();
     _apiClient =
         modules.contains('Network Layer') ? await _promptApiClient() : null;
+    _flavors = await _promptFlavors();
 
     // Display summary and confirm
     _displaySummary(
@@ -187,8 +191,14 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
 
     final target = DirectoryGeneratorTarget(outputDirectory);
 
-    // Run pre-generation hooks
-    await generator.hooks.preGen(vars: vars, onVarsChanged: (v) => vars = v);
+    // Run pre-generation hooks in the output directory: they write the
+    // project to `<projectName>/` relative to their working directory.
+    target.dir.createSync(recursive: true);
+    await generator.hooks.preGen(
+      vars: vars,
+      onVarsChanged: (v) => vars = v,
+      workingDirectory: target.dir.path,
+    );
 
     // Generate the files
     // Brick files replace the README, .gitignore etc. from `flutter create`.
@@ -247,6 +257,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'api_client': _apiClient ?? apiClients.first,
       'flutter_version': _flutterRelease?.version ?? '',
       'flutter_command': _flutterCommand,
+      'flavors': _flavors.join(','),
     };
   }
 
@@ -467,6 +478,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       _flutterRelease = pathRelease;
       _flutterCommand = 'flutter';
       _pinWithFvm = false;
+      await _warnAboutToolchain(pathRelease);
       return true;
     }
 
@@ -482,7 +494,14 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     _flutterRelease = release;
     _flutterCommand = await _sdk.commandFor(release.version);
     _pinWithFvm = true;
+    await _warnAboutToolchain(release);
     return true;
+  }
+
+  Future<void> _warnAboutToolchain(FlutterRelease release) async {
+    for (final warning in await _sdk.toolchainWarnings(release)) {
+      logger.warn(warning);
+    }
   }
 
   Future<FlutterRelease> _promptFlutterVersion(
@@ -523,6 +542,73 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     return choices[choice]!;
   }
 
+  static const _flavorPresets = {
+    'No flavors': <String>[],
+    'dev, staging, prod': ['dev', 'staging', 'prod'],
+    'dev, prod': ['dev', 'prod'],
+    'dev, qa, staging, prod': ['dev', 'qa', 'staging', 'prod'],
+  };
+
+  static const _reservedFlavorNames = {
+    'main', 'test', 'androidtest', 'debug', 'release', 'profile', 'runner',
+  };
+
+  /// Asks whether to add build flavors and which ones, unless `--flavors`
+  /// was passed (`--flavors none` for no flavors).
+  Future<List<String>> _promptFlavors() async {
+    if (_given('flavors')) {
+      final value = argResults['flavors'] as String;
+      final flavors = value.trim().toLowerCase() == 'none'
+          ? <String>[]
+          : _parseFlavorNames(value);
+      final error = _flavorError(flavors);
+      if (error != null) throw UsageException(error, usage);
+      return flavors;
+    }
+    if (!_interactive) return const [];
+
+    const custom = 'Custom names...';
+    final choice = logger.chooseOne(
+      'Add build flavors? (separate app ID, name and .env per environment)',
+      choices: [..._flavorPresets.keys, custom],
+      defaultValue: _flavorPresets.keys.first,
+    );
+    if (choice != custom) return _flavorPresets[choice]!;
+
+    while (true) {
+      final input = logger.prompt(
+        'Flavor names, comma-separated (first is the default):',
+        defaultValue: 'dev,prod',
+      );
+      final flavors = _parseFlavorNames(input);
+      final error = _flavorError(flavors);
+      if (error == null) return flavors;
+      logger.err(error);
+    }
+  }
+
+  List<String> _parseFlavorNames(String value) => value
+      .split(',')
+      .map((name) => name.trim().toLowerCase())
+      .where((name) => name.isNotEmpty)
+      .toSet()
+      .toList();
+
+  String? _flavorError(List<String> flavors) {
+    for (final name in flavors) {
+      if (!RegExp(r'^[a-z][a-z0-9]*$').hasMatch(name)) {
+        return 'Invalid flavor "$name": use lowercase letters and digits, starting with a letter.';
+      }
+      if (_reservedFlavorNames.contains(name)) {
+        return 'Flavor "$name" is reserved by Android or Xcode; pick another name.';
+      }
+    }
+    if (flavors.length == 1) {
+      return 'Give at least two flavors, or none.';
+    }
+    return null;
+  }
+
   /// Displays a summary of the project configuration.
   void _displaySummary({
     required String projectName,
@@ -545,6 +631,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     logger.info('   Features: ${features.join(", ")}');
     logger.info('   Additional Modules: ${modules.join(", ")}');
     if (_apiClient != null) logger.info('   API Client: $_apiClient');
+    logger.info(
+      '   Flavors: ${_flavors.isEmpty ? 'none' : '${_flavors.join(', ')} (default: ${_flavors.first})'}',
+    );
     logger.info('');
   }
 
