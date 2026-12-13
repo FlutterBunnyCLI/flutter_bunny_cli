@@ -131,6 +131,19 @@ mixin ArgParserConfiguration {
         defaultsTo: defaultModules,
       )
 
+      ..addOption(
+        'api-client',
+        help: 'HTTP client for the network layer. Prompts when omitted.',
+        allowed: ['dio', 'http', 'retrofit', 'chopper', 'graphql'],
+        allowedHelp: {
+          'dio': 'Dio ApiClient wrapper with interceptors',
+          'http': 'package:http with an authenticated BaseClient',
+          'retrofit': 'Dio + generated @RestApi services',
+          'chopper': 'Generated @ChopperApi services',
+          'graphql': 'package:graphql client, queries and mutations',
+        },
+      )
+
       // Mode options
       ..addFlag(
         'interactive',

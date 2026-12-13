@@ -55,6 +55,12 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   final MasonGeneratorFromBundle _generatorFromBundle;
   final MasonGeneratorFromBrick _generatorFromBrick;
 
+  /// API clients the Network Layer module can generate, as brick values.
+  static const apiClients = ['Dio', 'HTTP', 'Retrofit', 'Chopper', 'GraphQL'];
+
+  /// The API client chosen for the Network Layer module, if selected.
+  String? _apiClient;
+
   /// Allows overriding arg results for testing.
   @visibleForTesting
   ArgResults? argResultOverrides;
@@ -82,6 +88,8 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     final stateManagement = await _promptStateManagement();
     final features = await _promptFeatures();
     final modules = await _promptModules();
+    _apiClient =
+        modules.contains('Network Layer') ? await _promptApiClient() : null;
 
     // Display summary and confirm
     _displaySummary(
@@ -183,6 +191,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'state_management': stateManagement,
       'features': features,
       'modules': modules,
+      'api_client': _apiClient ?? apiClients.first,
     };
   }
 
@@ -285,6 +294,34 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     return selectedModules;
   }
 
+  /// Prompts for the network layer's API client, unless `--api-client` was
+  /// passed.
+  Future<String> _promptApiClient() async {
+    final fromFlag = argResults.options.contains('api-client')
+        ? argResults['api-client'] as String?
+        : null;
+    if (fromFlag != null) {
+      return apiClients.firstWhere(
+        (client) => client.toLowerCase() == fromFlag.toLowerCase(),
+      );
+    }
+
+    const descriptions = {
+      'Dio': 'Dio - ApiClient wrapper with interceptors',
+      'HTTP': 'HTTP - package:http with an authenticated BaseClient',
+      'Retrofit': 'Retrofit - Dio + generated @RestApi services',
+      'Chopper': 'Chopper - generated @ChopperApi services',
+      'GraphQL': 'GraphQL - package:graphql client, queries and mutations',
+    };
+
+    final choice = logger.chooseOne(
+      'Select the API client for the network layer:',
+      choices: apiClients.map((client) => descriptions[client]!).toList(),
+      defaultValue: descriptions[apiClients.first],
+    );
+    return apiClients.firstWhere((client) => descriptions[client] == choice);
+  }
+
   /// Displays a summary of the project configuration.
   void _displaySummary({
     required String projectName,
@@ -298,7 +335,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     logger.info('   Architecture: $architecture');
     logger.info('   State Management: $stateManagement');
     logger.info('   Features: ${features.join(", ")}');
-    logger.info('   Additional Modules: ${modules.join(", ")}\n');
+    logger.info('   Additional Modules: ${modules.join(", ")}');
+    if (_apiClient != null) logger.info('   API Client: $_apiClient');
+    logger.info('');
   }
 
   /// Confirms the setup with the user.
