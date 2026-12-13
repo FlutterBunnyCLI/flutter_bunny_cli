@@ -63,9 +63,10 @@ class PackageRunner {
             logger.progress('Running "flutter pub get" in $path');
 
         try {
+          final (flutter, prefix) = await FlutterSdk.flutterInvocation(cwd);
           final result = await cliRunner.runCommand(
-            'flutter',
-            ['pub', 'get'],
+            flutter,
+            [...prefix, 'pub', 'get'],
             dir: cwd,
             log: logger,
           );
@@ -108,9 +109,10 @@ class PackageRunner {
     );
 
     try {
+      final (flutter, prefix) = await FlutterSdk.flutterInvocation(cwd);
       final result = await cliRunner.runCommand(
-        'flutter',
-        arguments,
+        flutter,
+        [...prefix, ...arguments],
         dir: cwd,
         log: logger,
         shouldThrowOnError: false,

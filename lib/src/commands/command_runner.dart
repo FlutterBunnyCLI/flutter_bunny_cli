@@ -11,6 +11,7 @@ import 'build_command.dart';
 import 'config_command.dart';
 import 'create_app_command.dart';
 import 'doctor_command.dart';
+import 'flutter_command.dart';
 import 'generate_command.dart';
 import 'update_app_command.dart';
 
@@ -36,6 +37,7 @@ class FlutterBunnyRunner extends CompletionCommandRunner<int> {
     addCommand(ConfigCommand(logger: _base.logger));
     addCommand(AnalyzeCommand(logger: _base.logger));
     addCommand(DoctorCommand(logger: _base.logger));
+    addCommand(FlutterCommand(logger: _base.logger));
   }
   final Base _base;
 

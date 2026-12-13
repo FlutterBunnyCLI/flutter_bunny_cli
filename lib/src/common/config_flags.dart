@@ -89,7 +89,6 @@ mixin ArgParserConfiguration {
           'clean_architecture',
           'mvvm',
           'mvc',
-          'feature_driven',
         ],
         defaultsTo: defaultArchitecture,
       )
@@ -131,6 +130,18 @@ mixin ArgParserConfiguration {
         defaultsTo: defaultModules,
       )
 
+      ..addOption(
+        'flutter-version',
+        help: 'Flutter release to create the project with, e.g. 3.38 or '
+            '3.38.10 (3.32 to 3.50). Other than the Flutter on PATH, '
+            'versions are installed and pinned with FVM. Prompts when omitted.',
+      )
+      ..addFlag(
+        'yes',
+        abbr: 'y',
+        negatable: false,
+        help: 'Skip the confirmation prompt.',
+      )
       ..addOption(
         'api-client',
         help: 'HTTP client for the network layer. Prompts when omitted.',

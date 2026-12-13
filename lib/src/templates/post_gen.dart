@@ -2,6 +2,7 @@ import 'package:mason_logger/mason_logger.dart';
 import 'package:universal_io/io.dart';
 
 import '../cli/cli_runner.dart';
+import '../flutter/flutter_sdk.dart';
 
 /// Runs `flutter pub get` in the [outputDir].
 ///
@@ -98,9 +99,10 @@ Future<bool> runPubGetInDir(
   CliRunner cliRunner,
 ) async {
   try {
+    final (flutter, prefix) = await FlutterSdk.flutterInvocation(directory);
     final result = await cliRunner.runCommand(
-      'flutter',
-      ['pub', 'get'],
+      flutter,
+      [...prefix, 'pub', 'get'],
       log: logger,
       shouldThrowOnError: false,
       dir: directory,

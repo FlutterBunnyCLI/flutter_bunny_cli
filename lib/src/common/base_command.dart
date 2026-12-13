@@ -5,6 +5,8 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:universal_io/io.dart';
 
+import '../flutter/flutter_releases.dart';
+import '../flutter/flutter_sdk.dart';
 import '../templates/template.dart';
 import '../templates/template_manager.dart';
 import 'config_flags.dart';
@@ -61,6 +63,17 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   /// The API client chosen for the Network Layer module, if selected.
   String? _apiClient;
 
+  /// The Flutter release the project is created with.
+  FlutterRelease? _flutterRelease;
+
+  /// How the template runs Flutter: `flutter` or `fvm spawn <version>`.
+  String _flutterCommand = 'flutter';
+
+  /// Whether to pin the release in the new project's `.fvmrc`.
+  bool _pinWithFvm = false;
+
+  late final FlutterSdk _sdk = FlutterSdk(logger: logger);
+
   /// Allows overriding arg results for testing.
   @visibleForTesting
   ArgResults? argResultOverrides;
@@ -80,10 +93,22 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   @override
   String get invocation => 'flutter_bunny create $name';
 
+  /// Whether to prompt for values not given as flags.
+  bool get _interactive =>
+      !argResults.options.contains('interactive') ||
+      argResults['interactive'] as bool;
+
+  /// Whether the user passed [option] on the command line.
+  bool _given(String option) =>
+      argResults.options.contains(option) && argResults.wasParsed(option);
+
   @override
   Future<int> run() async {
-    // Interactive project setup flow
+    // Each value comes from its flag when given, otherwise from a prompt
+    // (or the flag's default with --no-interactive).
     final projectName = await _promptProjectName();
+    final flutterOk = await _resolveFlutter();
+    if (!flutterOk) return ExitCode.unavailable.code;
     final architecture = await _promptArchitecture();
     final stateManagement = await _promptStateManagement();
     final features = await _promptFeatures();
@@ -100,7 +125,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       modules: modules,
     );
 
-    if (!await _confirmSetup()) {
+    final skipConfirm = !_interactive ||
+        (argResults.options.contains('yes') && argResults['yes'] as bool);
+    if (!skipConfirm && !await _confirmSetup()) {
       logger.info('Setup cancelled. Please try again.');
       return ExitCode.success.code;
     }
@@ -138,6 +165,16 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     required List<String> features,
     required List<String> modules,
   }) async {
+    final release = _flutterRelease;
+    if (_pinWithFvm && release != null) {
+      final installed = await _sdk.fvmInstalledVersions();
+      if (!installed.contains(release.version) &&
+          !await _sdk.fvmInstall(release.version)) {
+        logger.err('Flutter ${release.version} could not be installed.');
+        return ExitCode.unavailable.code;
+      }
+    }
+
     final generateProgress = logger.progress('Creating $projectName...');
 
     var vars = await getMasonTemplateVars(
@@ -154,7 +191,23 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     await generator.hooks.preGen(vars: vars, onVarsChanged: (v) => vars = v);
 
     // Generate the files
-    final files = await generator.generate(target, vars: vars, logger: logger);
+    // Brick files replace the README, .gitignore etc. from `flutter create`.
+    final files = await generator.generate(
+      target,
+      vars: vars,
+      logger: logger,
+      fileConflictResolution: FileConflictResolution.overwrite,
+    );
+
+    final projectDir = Directory(path.join(target.dir.path, projectName));
+    if (_pinWithFvm && release != null) {
+      final pinned = await _sdk.fvmUse(release.version, projectDir);
+      if (pinned) {
+        logger.info('Pinned Flutter ${release.version} in .fvmrc');
+      } else {
+        logger.warn('Could not pin Flutter ${release.version} with FVM.');
+      }
+    }
 
     generateProgress.complete('Project created successfully! 🎉');
     generateProgress.complete('Generated ${files.length} file(s)');
@@ -192,11 +245,20 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'features': features,
       'modules': modules,
       'api_client': _apiClient ?? apiClients.first,
+      'flutter_version': _flutterRelease?.version ?? '',
+      'flutter_command': _flutterCommand,
     };
   }
 
   /// Prompts the user for a project name.
   Future<String> _promptProjectName() async {
+    if (_given('name') || !_interactive) {
+      final name = argResults['name'] as String;
+      if (!_isValidProjectName(name)) {
+        throw UsageException('Invalid project name "$name". Use snake_case.', usage);
+      }
+      return name;
+    }
     final name = logger.prompt(
       'What is your project name?',
       defaultValue: 'my_flutter_app',
@@ -212,6 +274,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
 
   /// Prompts the user for an architecture.
   Future<String> _promptArchitecture() async {
+    if (_given('architecture') || !_interactive) {
+      return _architectureFlags[argResults['architecture'] as String]!;
+    }
     final architectures = [
       'Clean Architecture',
       'MVVM',
@@ -227,6 +292,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
 
   /// Prompts the user for a state management solution.
   Future<String> _promptStateManagement() async {
+    if (_given('state-management') || !_interactive) {
+      return _stateManagementFlags[argResults['state-management'] as String]!;
+    }
     final stateManagements = [
       'Provider',
       'Riverpod',
@@ -245,6 +313,11 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
 
   /// Prompts the user for features to include.
   Future<List<String>> _promptFeatures() async {
+    if (_given('features') || !_interactive) {
+      return (argResults['features'] as List<String>)
+          .map((flag) => _featureFlags[flag]!)
+          .toList();
+    }
     // Save cursor position
     stdout.write('\x1B[s');
 
@@ -274,6 +347,11 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
 
   /// Prompts the user for modules to include.
   Future<List<String>> _promptModules() async {
+    if (_given('modules') || !_interactive) {
+      return (argResults['modules'] as List<String>)
+          .map((flag) => _moduleFlags[flag]!)
+          .toList();
+    }
     final modules = [
       'Network Layer',
       'Localization',
@@ -305,6 +383,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
         (client) => client.toLowerCase() == fromFlag.toLowerCase(),
       );
     }
+    if (!_interactive) return apiClients.first;
 
     const descriptions = {
       'Dio': 'Dio - ApiClient wrapper with interceptors',
@@ -322,6 +401,128 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     return apiClients.firstWhere((client) => descriptions[client] == choice);
   }
 
+  static const _architectureFlags = {
+    'clean_architecture': 'Clean Architecture',
+    'mvvm': 'MVVM',
+    'mvc': 'MVC',
+  };
+
+  static const _stateManagementFlags = {
+    'provider': 'Provider',
+    'riverpod': 'Riverpod',
+    'bloc': 'Bloc',
+    'getx': 'GetX',
+    'mobx': 'MobX',
+    'redux': 'Redux',
+  };
+
+  static const _featureFlags = {
+    'authentication': 'Authentication',
+    'user_profile': 'User Profile',
+    'settings': 'Settings',
+    'dashboard': 'Dashboard',
+  };
+
+  static const _moduleFlags = {
+    'network_layer': 'Network Layer',
+    'localization': 'Localization',
+    'push_notifications': 'Push Notification',
+    'theme_manager': 'Theme Manager',
+  };
+
+  /// Chooses the Flutter release and how to run it. Returns false when the
+  /// requested release can't be used on this machine.
+  Future<bool> _resolveFlutter() async {
+    final pathVersion = await _sdk.pathFlutterVersion();
+    final hasFvm = await _sdk.hasFvm;
+    final pathRelease =
+        pathVersion == null ? null : FlutterRelease.find(pathVersion);
+
+    String? requested;
+    if (_given('flutter-version')) {
+      requested = argResults['flutter-version'] as String;
+    } else if (!_interactive) {
+      requested = pathRelease?.version ?? FlutterRelease.latest.version;
+    }
+
+    final FlutterRelease release;
+    if (requested != null) {
+      final found = FlutterRelease.find(requested);
+      if (found == null) {
+        logger.err(
+          'Flutter $requested is not supported. Choose one of: '
+          '${FlutterRelease.supported.map((r) => r.minorLine).join(', ')}.',
+        );
+        return false;
+      }
+      release = found;
+    } else {
+      release = await _promptFlutterVersion(pathRelease, hasFvm);
+    }
+
+    final usesPathSdk = pathRelease != null &&
+        (pathRelease.version == release.version ||
+            (!hasFvm && pathRelease.minorLine == release.minorLine));
+    if (usesPathSdk) {
+      _flutterRelease = pathRelease;
+      _flutterCommand = 'flutter';
+      _pinWithFvm = false;
+      return true;
+    }
+
+    if (!hasFvm) {
+      logger.err(
+        'Flutter ${release.version} needs FVM to install it, and FVM was '
+        'not found. Install FVM with `dart pub global activate fvm`, or '
+        'choose the Flutter on your PATH (${pathVersion ?? 'not found'}).',
+      );
+      return false;
+    }
+
+    _flutterRelease = release;
+    _flutterCommand = await _sdk.commandFor(release.version);
+    _pinWithFvm = true;
+    return true;
+  }
+
+  Future<FlutterRelease> _promptFlutterVersion(
+    FlutterRelease? pathRelease,
+    bool hasFvm,
+  ) async {
+    final installed = hasFvm ? await _sdk.fvmInstalledVersions() : <String>{};
+    final choices = <String, FlutterRelease>{};
+
+    if (pathRelease != null) {
+      choices['${pathRelease.version}  · Flutter on your PATH'] = pathRelease;
+    }
+    if (hasFvm) {
+      for (final release in FlutterRelease.supported) {
+        if (release.version == pathRelease?.version) continue;
+        final state = installed.contains(release.version)
+            ? 'installed with FVM'
+            : 'downloads with FVM';
+        choices['${release.version}  · ${release.released} · $state'] =
+            release;
+      }
+    } else {
+      logger.info(
+        'Tip: install FVM (`dart pub global activate fvm`) to create '
+        'projects on other Flutter versions '
+        '(${FlutterRelease.oldest.minorLine}–${FlutterRelease.latest.minorLine}).',
+      );
+    }
+
+    if (choices.isEmpty) return FlutterRelease.latest;
+    if (choices.length == 1) return choices.values.first;
+
+    final choice = logger.chooseOne(
+      'Which Flutter version should the project use?',
+      choices: choices.keys.toList(),
+      defaultValue: choices.keys.first,
+    );
+    return choices[choice]!;
+  }
+
   /// Displays a summary of the project configuration.
   void _displaySummary({
     required String projectName,
@@ -332,6 +533,13 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   }) {
     logger.info('\n📋 Project Summary:');
     logger.info('   Project Name: $projectName');
+    final release = _flutterRelease;
+    if (release != null) {
+      logger.info(
+        '   Flutter: ${release.version} (Dart ${release.dartVersion})'
+        '${_pinWithFvm ? ', pinned with FVM' : ''}',
+      );
+    }
     logger.info('   Architecture: $architecture');
     logger.info('   State Management: $stateManagement');
     logger.info('   Features: ${features.join(", ")}');
