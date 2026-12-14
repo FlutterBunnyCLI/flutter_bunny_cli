@@ -1,3 +1,4 @@
+import 'package:args/command_runner.dart';
 import 'package:args/args.dart';
 import 'package:cli_completion/cli_completion.dart';
 import 'package:mason_logger/mason_logger.dart';
@@ -70,6 +71,12 @@ class FlutterBunnyRunner extends CompletionCommandRunner<int> {
       }
 
       return await super.runCommand(argResults) ?? ExitCode.success.code;
+    } on UsageException catch (e) {
+      // Bad input, not a crash: say what's wrong and where to look.
+      _base.logger
+        ..err(e.message)
+        ..info('Run "$executableName ${_commandPath(args)}--help" for usage.');
+      return ExitCode.usage.code;
     } on CliException catch (e) {
       _base.logger.err(e.toString());
       if (e.stackTrace != null) {
@@ -82,6 +89,12 @@ class FlutterBunnyRunner extends CompletionCommandRunner<int> {
       _base.handleError(wrappedException.toString(), stackTrace);
       return ExitCode.software.code;
     }
+  }
+
+  /// `create app ` for `create app --flavors x`: the commands in [args].
+  String _commandPath(Iterable<String> args) {
+    final words = args.takeWhile((arg) => !arg.startsWith('-'));
+    return words.isEmpty ? '' : '${words.join(' ')} ';
   }
 
   Future<ArgResults?> _safeParseArgs(Iterable<String> args) async {
