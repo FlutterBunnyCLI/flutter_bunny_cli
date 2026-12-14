@@ -887,7 +887,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       logger.detail(
         'Building generator from bundle ${selectedTemplate.bundle.name} ${selectedTemplate.bundle.version}',
       );
-      return _generatorFromBundle(selectedTemplate.bundle);
+      return await _generatorFromBundle(selectedTemplate.bundle);
     } catch (e) {
       // If we couldn't get the template, fall back to the default one
       logger.detail('Using default template: ${template.name}');
