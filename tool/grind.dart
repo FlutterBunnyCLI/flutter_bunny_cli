@@ -6,7 +6,6 @@ import 'package:grinder/grinder.dart';
 import 'package:path/path.dart' as path;
 
 import '../utils/http.dart';
-import 'homebrew.dart';
 
 const _packageName = 'flutter_bunny';
 const owner = 'demola234';
@@ -127,14 +126,4 @@ Future<void> coverage() async {
       '--out=coverage/lcov.info',
     ],
   );
-}
-
-@Task('Generate Homebrew formula')
-Future<void> homebrewFormula() async {
-  await runHomebrewFormula();
-}
-
-@Task('Generate Homebrew formula for GitHub Actions')
-Future<void> homebrewDashFormula() async {
-  await runHomebrewFormula();
 }
