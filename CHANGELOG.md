@@ -5,6 +5,11 @@ All notable changes to Flutter Bunny CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `doctor` checks Android release builds for 16 KB memory page support, which Google Play requires for app updates from 1 February 2027. It reads the newest APK or AAB in `build/app/outputs/` (or `--android-artifact <path>`), checks every 64-bit native library's ELF alignment and, in APKs, its zip alignment, and names the plugin or dependency that ships each library that isn't ready.
+
 ## [2.0.0] - 2026-12-14
 
 ### Breaking changes

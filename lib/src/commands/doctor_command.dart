@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import 'package:universal_io/io.dart';
 
 import '../cli/cli_runner.dart';
+import '../doctor/page_size_check.dart';
 
 /// Command to check the health of a Flutter project.
 class DoctorCommand extends Command<int> {
@@ -28,8 +29,17 @@ class DoctorCommand extends Command<int> {
         abbr: 'f',
         help: 'Attempt to fix issues automatically',
         negatable: false,
+      )
+      ..addOption(
+        'android-artifact',
+        help: 'Release APK or AAB to check for 16 KB memory page support. '
+            'Defaults to the newest one in build/app/outputs/.',
+        valueHelp: 'path',
       );
   }
+
+  /// Notes printed after the checks (not issues: they don't fail doctor).
+  final _notes = <String>[];
 
   /// Logger for console output.
   final Logger _logger;
@@ -62,7 +72,13 @@ class DoctorCommand extends Command<int> {
       }
 
       // Check project-specific issues
-      final issues = await _checkProjectHealth(directory);
+      final issues = await _checkProjectHealth(directory)
+        ..addAll(
+          _pageSizeIssues(
+            directory,
+            argResults?['android-artifact'] as String?,
+          ),
+        );
 
       if (issues.isEmpty) {
         health.complete('No project issues found!');
@@ -107,6 +123,11 @@ class DoctorCommand extends Command<int> {
             _logger.info('');
           }
         }
+      }
+
+      for (final note in _notes) {
+        _logger.info('');
+        _logger.info(note);
       }
 
       return issues.isEmpty ? ExitCode.success.code : ExitCode.software.code;
@@ -417,6 +438,101 @@ void main() {
     }
 
     return issues;
+  }
+
+  /// Google Play requires 64-bit native libraries to support 16 KB memory
+  /// pages for app updates from 1 February 2027. Checks a release build.
+  List<ProjectIssue> _pageSizeIssues(String directory, String? artifactPath) {
+    if (!Directory(path.join(directory, 'android')).existsSync()) return [];
+
+    final artifact = artifactPath != null
+        ? File(artifactPath)
+        : _newestReleaseArtifact(directory);
+    if (artifact == null) {
+      _notes.add(
+        '16 KB memory pages: no release build to check. Run '
+        '`flutter build appbundle --release` (or `flutter build apk '
+        '--release`), then run doctor again.',
+      );
+      return [];
+    }
+    if (!artifact.existsSync()) {
+      return [
+        ProjectIssue(
+          title: 'Android artifact not found',
+          description: 'No file at ${artifact.path}.',
+        ),
+      ];
+    }
+
+    final List<NativeLibrary> libraries;
+    try {
+      libraries = scanNativeLibraries(artifact);
+    } on FormatException catch (e) {
+      return [
+        ProjectIssue(
+          title: 'Could not read ${path.basename(artifact.path)}',
+          description: '${e.message}. Pass an .apk or .aab file.',
+        ),
+      ];
+    }
+
+    final failing = libraries.where((lib) => !lib.compatible).toList();
+    final checked = libraries.where((lib) => lib.requires16Kb).length;
+    if (failing.isEmpty) {
+      _notes.add(
+        '16 KB memory pages: ${path.basename(artifact.path)} is ready '
+        '($checked 64-bit native ${checked == 1 ? 'library' : 'libraries'} '
+        'checked).',
+      );
+      return [];
+    }
+
+    final lines = [
+      for (final lib in failing)
+        '${lib.entry} '
+            '(${librarySource(directory, lib.abi, lib.name, contents: lib.contents)}): '
+            '${lib.problems.join('; ')}',
+    ];
+    final zipOnly = failing.every((lib) => lib.elfAligned);
+    return [
+      ProjectIssue(
+        title: 'Native libraries without 16 KB memory page support',
+        description: 'Google Play rejects updates with these from '
+            '1 February 2027 (${path.basename(artifact.path)}):\n'
+            '${lines.map((l) => '     - $l').join('\n')}',
+        recommendations: [
+          if (!zipOnly) ...[
+            'Update the plugins or dependencies named above; most have '
+                'released 16 KB-compatible versions',
+            'For native code you build yourself, use NDK r28 or later '
+                '(16 KB by default), or link with '
+                '-Wl,-z,max-page-size=16384',
+          ],
+          if (failing.any((lib) => !lib.zipAligned))
+            'Use Android Gradle Plugin 8.5.1 or later, which aligns '
+                'uncompressed native libraries in APKs to 16 KB',
+          'Details: https://developer.android.com/guide/practices/page-sizes',
+        ],
+      ),
+    ];
+  }
+
+  /// The newest release APK or AAB under build/app/outputs/.
+  File? _newestReleaseArtifact(String directory) {
+    final outputs = Directory(path.join(directory, 'build', 'app', 'outputs'));
+    if (!outputs.existsSync()) return null;
+    final candidates = outputs
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) {
+          final name = path.basename(file.path).toLowerCase();
+          return (name.endsWith('.apk') || name.endsWith('.aab')) &&
+              name.contains('release');
+        })
+        .toList()
+      ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    return candidates.firstOrNull;
   }
 }
 
