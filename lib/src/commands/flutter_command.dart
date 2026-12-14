@@ -135,12 +135,12 @@ class _UseCommand extends Command<int> {
     }
     _logger.success('Pinned Flutter ${release.version} in .fvmrc');
 
-    if (_updateSdkConstraint(pubspec, release)) {
+    if (updateSdkConstraint(pubspec, release)) {
       _logger.info('Set environment.sdk to ${release.dartConstraint} in pubspec.yaml');
     }
 
     for (final warning in [
-      ..._nativeWarnings(projectDir, release),
+      ...nativeWarnings(projectDir, release),
       ...await sdk.toolchainWarnings(release),
     ]) {
       _logger.warn(warning);
@@ -171,55 +171,55 @@ class _UseCommand extends Command<int> {
 
     return ExitCode.success.code;
   }
+}
 
-  /// Points `environment.sdk` at the release's Dart version.
-  bool _updateSdkConstraint(File pubspec, FlutterRelease release) {
-    final content = pubspec.readAsStringSync();
-    final updated = content.replaceFirstMapped(
-      RegExp(r'(environment:\s*\n(?:\s+#.*\n)*\s+sdk:\s*)(.+)'),
-      (match) => '${match[1]}${release.dartConstraint}',
+/// Points `environment.sdk` at the release's Dart version.
+bool updateSdkConstraint(File pubspec, FlutterRelease release) {
+  final content = pubspec.readAsStringSync();
+  final updated = content.replaceFirstMapped(
+    RegExp(r'(environment:\s*\n(?:\s+#.*\n)*\s+sdk:\s*)(.+)'),
+    (match) => '${match[1]}${release.dartConstraint}',
+  );
+  if (updated == content) return false;
+  pubspec.writeAsStringSync(updated);
+  return true;
+}
+
+/// Android setups that a given Flutter release can't build.
+List<String> nativeWarnings(Directory projectDir, FlutterRelease release) {
+  final warnings = <String>[];
+  final settings = [
+    File(p.join(projectDir.path, 'android', 'settings.gradle.kts')),
+    File(p.join(projectDir.path, 'android', 'settings.gradle')),
+  ].where((file) => file.existsSync()).firstOrNull;
+  final app = [
+    File(p.join(projectDir.path, 'android', 'app', 'build.gradle.kts')),
+    File(p.join(projectDir.path, 'android', 'app', 'build.gradle')),
+  ].where((file) => file.existsSync()).firstOrNull;
+
+  final agp = settings == null
+      ? null
+      : RegExp(r'com\.android\.application"?\)?\s+version\s+"(\d+)\.')
+          .firstMatch(settings.readAsStringSync())
+          ?.group(1);
+  final isAtLeast350 = compareVersions(release.version, '3.50') >= 0;
+
+  if (agp != null && int.parse(agp) >= 9 && !isAtLeast350) {
+    warnings.add(
+      'android/ uses Android Gradle Plugin $agp, which Flutter '
+      '${release.minorLine} does not support. Lower AGP to 8.x in '
+      'android/settings.gradle.kts before building.',
     );
-    if (updated == content) return false;
-    pubspec.writeAsStringSync(updated);
-    return true;
   }
-
-  /// Android setups that a given Flutter release can't build.
-  List<String> _nativeWarnings(Directory projectDir, FlutterRelease release) {
-    final warnings = <String>[];
-    final settings = [
-      File(p.join(projectDir.path, 'android', 'settings.gradle.kts')),
-      File(p.join(projectDir.path, 'android', 'settings.gradle')),
-    ].where((file) => file.existsSync()).firstOrNull;
-    final app = [
-      File(p.join(projectDir.path, 'android', 'app', 'build.gradle.kts')),
-      File(p.join(projectDir.path, 'android', 'app', 'build.gradle')),
-    ].where((file) => file.existsSync()).firstOrNull;
-
-    final agp = settings == null
-        ? null
-        : RegExp(r'com\.android\.application"?\)?\s+version\s+"(\d+)\.')
-            .firstMatch(settings.readAsStringSync())
-            ?.group(1);
-    final isAtLeast350 = compareVersions(release.version, '3.50') >= 0;
-
-    if (agp != null && int.parse(agp) >= 9 && !isAtLeast350) {
-      warnings.add(
-        'android/ uses Android Gradle Plugin $agp, which Flutter '
-        '${release.minorLine} does not support. Lower AGP to 8.x in '
-        'android/settings.gradle.kts before building.',
-      );
-    }
-    if (isAtLeast350 &&
-        app != null &&
-        RegExp(r'kotlin-android|org\.jetbrains\.kotlin\.android"\)')
-            .hasMatch(app.readAsStringSync())) {
-      warnings.add(
-        'android/app applies the Kotlin Android plugin, which fails on '
-        'Flutter 3.50 (AGP 9 has built-in Kotlin). See '
-        'https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin',
-      );
-    }
-    return warnings;
+  if (isAtLeast350 &&
+      app != null &&
+      RegExp(r'kotlin-android|org\.jetbrains\.kotlin\.android"\)')
+          .hasMatch(app.readAsStringSync())) {
+    warnings.add(
+      'android/app applies the Kotlin Android plugin, which fails on '
+      'Flutter 3.50 (AGP 9 has built-in Kotlin). See '
+      'https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin',
+    );
   }
+  return warnings;
 }

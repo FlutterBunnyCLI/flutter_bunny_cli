@@ -141,6 +141,33 @@ mixin ArgParserConfiguration {
         help: 'Comma-separated build flavors, first is the default '
             '(e.g. dev,staging,prod), or "none". Prompts when omitted.',
       )
+      ..addOption(
+        'routing',
+        help: 'How the app navigates between screens. Prompts when omitted; '
+            'defaults to navigator (getx for GetX apps).',
+        allowed: ['navigator', 'go_router', 'auto_route', 'getx'],
+        allowedHelp: {
+          'navigator': "Flutter's built-in named routes",
+          'go_router': 'go_router (URL-based routes)',
+          'auto_route': 'auto_route (generated, type-safe routes)',
+          'getx': 'GetX routing (GetX apps only)',
+        },
+      )
+      ..addOption(
+        'tests',
+        help: 'Comma-separated tests to generate: unit, widget, golden, e2e '
+            '(or "none"). Static analysis and architecture tests are always '
+            'added. Prompts when omitted; defaults to unit,widget.',
+      )
+      ..addOption(
+        'e2e',
+        help: 'End-to-end framework when e2e tests are chosen.',
+        allowed: ['integration_test', 'patrol'],
+        allowedHelp: {
+          'integration_test': "Flutter's built-in integration_test",
+          'patrol': 'Patrol (native dialogs, permissions), set up for Android and iOS',
+        },
+      )
       ..addFlag(
         'yes',
         abbr: 'y',

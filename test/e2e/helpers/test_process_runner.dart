@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:grinder/grinder.dart';
+import 'package:path/path.dart' as p;
 
 /// Result of running a command in a subprocess.
 class CommandResult {
@@ -46,6 +47,9 @@ Future<CommandResult> runCommand(
     environment: Platform.environment,
   );
 
+  // Nothing is typed into the CLI; a prompt fails instead of waiting.
+  await process.stdin.close();
+
   // Capture stdout and stderr
   final stdoutBuffer = StringBuffer();
   final stderrBuffer = StringBuffer();
@@ -70,25 +74,8 @@ Future<CommandResult> runCommand(
   );
 }
 
-/// Gets the path to the CLI executable.
-String _getCliExecutablePath(bool isWindows) {
-  // In a development environment, we use the bin script directly
-  final binScript =
-      isWindows ? 'bin\\flutter_bunny.dart' : 'bin/flutter_bunny.dart';
+/// Absolute path to `bin/flutter_bunny.dart`, so commands can run from
+/// inside generated projects. `dart test` runs from the package root.
+final String _cliScript = p.absolute('bin', 'flutter_bunny.dart');
 
-  // Check if we're running in the package directory (development mode)
-  if (FileSystemEntity.isFileSync(binScript)) {
-    return binScript;
-  }
-
-  // Otherwise, assume we're running in the test directory
-  final relativeScript =
-      isWindows ? '..\\bin\\flutter_bunny.dart' : '../bin/flutter_bunny.dart';
-
-  if (FileSystemEntity.isFileSync(relativeScript)) {
-    return relativeScript;
-  }
-
-  // If all else fails, rely on the pub cache
-  return isWindows ? 'bin\\flutter_bunny.dart' : 'bin/flutter_bunny.dart';
-}
+String _getCliExecutablePath(bool isWindows) => _cliScript;

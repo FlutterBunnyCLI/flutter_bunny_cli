@@ -167,15 +167,17 @@ class PackageRunner {
   /// [cwd] is the working directory to run in.
   /// [recursive] determines whether to run recursively.
   /// [ignore] is a set of patterns to ignore.
+  /// [codes] limits the fixes to these diagnostic codes; all when empty.
   static Future<void> applyFixes({
     required Logger logger,
     required CliRunner cliRunner,
     String cwd = '.',
     bool recursive = false,
     Set<String> ignore = const {},
+    List<String> codes = const [],
   }) async {
     if (!recursive) {
-      await _applyFixToDirectory(cwd, logger, cliRunner);
+      await _applyFixToDirectory(cwd, logger, cliRunner, codes);
       return;
     }
 
@@ -187,7 +189,7 @@ class PackageRunner {
 
     await Future.wait(
       directoriesToFix
-          .map((dir) => _applyFixToDirectory(dir, logger, cliRunner)),
+          .map((dir) => _applyFixToDirectory(dir, logger, cliRunner, codes)),
     );
   }
 
@@ -196,6 +198,7 @@ class PackageRunner {
     String directory,
     Logger logger,
     CliRunner cliRunner,
+    List<String> codes,
   ) async {
     final pubspec = File(p.join(directory, 'pubspec.yaml'));
     if (!pubspec.existsSync()) {
@@ -204,7 +207,7 @@ class PackageRunner {
 
     await cliRunner.runCommand(
       'dart',
-      ['fix', '--apply'],
+      ['fix', '--apply', for (final code in codes) '--code=$code'],
       dir: directory,
       log: logger,
     );

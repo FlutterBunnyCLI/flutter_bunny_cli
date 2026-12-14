@@ -138,12 +138,24 @@ class FlutterSdk {
 
   /// Problems this machine's toolchain will have building [release], with
   /// the fix for each. Empty when nothing is known to break.
-  Future<List<String>> toolchainWarnings(FlutterRelease release) async {
+  Future<List<String>> toolchainWarnings(FlutterRelease release) async =>
+      toolchainWarningsFor(
+        release,
+        java: await javaMajorVersion(),
+        xcode: await xcodeMajorVersion(),
+      );
+
+  /// [toolchainWarnings] for a machine with JDK [java] and Xcode [xcode]
+  /// (either `null` when not installed or unknown).
+  static List<String> toolchainWarningsFor(
+    FlutterRelease release, {
+    required int? java,
+    required int? xcode,
+  }) {
     final warnings = <String>[];
 
     // Flutter before 3.44 creates projects with Gradle 8, which can't run on
     // the Java 25 that current Android Studio bundles (24 for Gradle < 8.14).
-    final java = await javaMajorVersion();
     final maxJava = compareVersions(release.version, '3.38') >= 0 ? 24 : 23;
     if (java != null &&
         compareVersions(release.version, '3.44') < 0 &&
@@ -159,7 +171,6 @@ class FlutterSdk {
 
     // Before 3.44, Flutter's simulator framework fails Xcode 27's
     // architecture check (seen on 3.32 and 3.38).
-    final xcode = await xcodeMajorVersion();
     if (xcode != null &&
         xcode >= 27 &&
         compareVersions(release.version, _oldestForXcode27) < 0) {

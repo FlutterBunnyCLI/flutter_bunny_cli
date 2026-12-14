@@ -11,12 +11,11 @@ import 'template.dart';
 class BunnyGenerate extends MasonTemplate {
   /// Creates a new Flutter Bunny application generator.
   BunnyGenerate()
-      : super(
-          name: 'core',
-          bundle: bunnyCliTemplateBundle,
-          help:
-              'Generate a Bunny Flutter application with best practices and common features.',
-        );
+    : super(
+        name: 'core',
+        bundle: bunnyCliTemplateBundle,
+        help: 'Generate a Bunny Flutter application with best practices and common features.',
+      );
 
   /// Tracked files that should be generated
   static const _requiredFiles = {
@@ -35,8 +34,9 @@ class BunnyGenerate extends MasonTemplate {
       }
 
       // Install packages with progress tracking
-      final packagesProgress =
-          logger.progress('Installing Flutter packages...');
+      final packagesProgress = logger.progress(
+        'Installing Flutter packages...',
+      );
       try {
         if (!await installFlutterPackages(logger, outputDir)) {
           packagesProgress.fail('Failed to install Flutter packages');
@@ -75,16 +75,15 @@ class BunnyGenerate extends MasonTemplate {
 
   /// Validates that all required files were generated correctly
   Future<bool> _validateGeneration(Logger logger, Directory outputDir) async {
-    final validationProgress =
-        logger.progress('Validating project structure...');
+    final validationProgress = logger.progress(
+      'Validating project structure...',
+    );
 
     try {
       for (final requiredFile in _requiredFiles) {
         final file = File(path.join(outputDir.path, requiredFile));
         if (!await file.exists()) {
-          validationProgress.fail(
-            'Missing required file: $requiredFile',
-          );
+          validationProgress.fail('Missing required file: $requiredFile');
           return false;
         }
       }
@@ -169,11 +168,10 @@ coverage/
     final formatProgress = logger.progress('Formatting Dart code...');
 
     try {
-      final result = await Process.run(
-        'dart',
-        ['format', '.'],
-        workingDirectory: outputDir.path,
-      );
+      final result = await Process.run('dart', [
+        'format',
+        '.',
+      ], workingDirectory: outputDir.path);
 
       if (result.exitCode != 0) {
         formatProgress.fail('Failed to format Dart code: ${result.stderr}');
@@ -200,7 +198,8 @@ coverage/
       message: readmePath,
     );
 
-    final nextSteps = '''
+    final nextSteps =
+        '''
 🎯 Next steps:
   1. Navigate to your project: cd $projectPath
   2. Review the $readmePathLink for setup instructions
@@ -212,7 +211,7 @@ coverage/
   • test/             - Unit and widget tests
   • assets/           - Images, fonts, and other resources
   • pubspec.yaml      - Project configuration
-  
+
 🔧 Need help? Check out:
   • https://flutter.dev/docs
   • https://github.com/demola234/flutter_bunny_cli/issues
@@ -227,10 +226,6 @@ coverage/
         ),
       )
       ..info(nextSteps)
-      ..info(
-        lightBlue.wrap(
-          '🚀 Happy coding with Flutter Bunny! 🐰',
-        ),
-      );
+      ..info(lightBlue.wrap('🚀 Happy coding with Flutter Bunny! 🐰'));
   }
 }

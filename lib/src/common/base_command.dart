@@ -11,6 +11,8 @@ import '../templates/template.dart';
 import '../templates/template_manager.dart';
 import 'config_flags.dart';
 import 'config_manager.dart';
+import 'flavors.dart';
+import 'terminal_prompts.dart';
 
 /// Type definition for creating a Mason generator from a bundle.
 typedef MasonGeneratorFromBundle = Future<MasonGenerator> Function(MasonBundle);
@@ -66,6 +68,30 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   /// Build flavors, first is the default. Empty means no flavors.
   List<String> _flavors = const [];
 
+  /// Test kinds to generate, as brick values (Unit, Widget, Golden, E2E).
+  List<String> _tests = defaultTests;
+
+  /// End-to-end framework when E2E tests are chosen.
+  String _e2eFramework = e2eFrameworks.first;
+
+  /// Routing, as a brick value (Navigator, go_router, auto_route, GetX).
+  String _routing = 'Navigator';
+
+  /// Routing options; GetX apps use GetX routing or Navigator.
+  static List<String> routingOptions(String stateManagement) =>
+      stateManagement == 'GetX'
+          ? const ['GetX', 'Navigator']
+          : const ['Navigator', 'go_router', 'auto_route'];
+
+  /// Test kinds `create` can generate, as brick values.
+  static const testKinds = ['Unit', 'Widget', 'Golden', 'E2E'];
+
+  /// Selected when the user just presses Enter, and with --no-interactive.
+  static const defaultTests = ['Unit', 'Widget'];
+
+  /// End-to-end frameworks, as brick values.
+  static const e2eFrameworks = ['integration_test', 'Patrol'];
+
   /// The Flutter release the project is created with.
   FlutterRelease? _flutterRelease;
 
@@ -76,6 +102,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
   bool _pinWithFvm = false;
 
   late final FlutterSdk _sdk = FlutterSdk(logger: logger);
+
+  /// Menus that stay in place when the terminal scrolls.
+  late final TerminalPrompts _prompts = TerminalPrompts(logger);
 
   /// Allows overriding arg results for testing.
   @visibleForTesting
@@ -114,11 +143,15 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     if (!flutterOk) return ExitCode.unavailable.code;
     final architecture = await _promptArchitecture();
     final stateManagement = await _promptStateManagement();
+    _routing = await _promptRouting(stateManagement);
     final features = await _promptFeatures();
     final modules = await _promptModules();
     _apiClient =
         modules.contains('Network Layer') ? await _promptApiClient() : null;
     _flavors = await _promptFlavors();
+    _tests = await _promptTests();
+    _e2eFramework =
+        _tests.contains('E2E') ? await _promptE2eFramework() : e2eFrameworks.first;
 
     // Display summary and confirm
     _displaySummary(
@@ -230,12 +263,33 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     );
 
     // Run post-generation hooks
-    await template.onGenerateComplete(
-      logger,
-      Directory(path.join(target.dir.path, projectName)),
-    );
+    await template.onGenerateComplete(logger, projectDir);
+
+    if (_tests.contains('Golden')) await _createGoldenBaselines(projectDir);
 
     return ExitCode.success.code;
+  }
+
+  /// Renders the golden images once, so `flutter test` passes on a new app.
+  Future<void> _createGoldenBaselines(Directory projectDir) async {
+    final progress = logger.progress('Creating golden test images');
+    final (flutter, prefix) =
+        await FlutterSdk.flutterInvocation(projectDir.path);
+    final result = await Process.run(
+      flutter,
+      [...prefix, 'test', '--update-goldens', '--tags', 'golden'],
+      workingDirectory: projectDir.path,
+      runInShell: true,
+    );
+    if (result.exitCode == 0) {
+      progress.complete('Golden test images created in test/goldens/');
+    } else {
+      progress.fail(
+        'Could not create golden images; run '
+        '`flutter test --update-goldens --tags golden` in the project',
+      );
+      logger.detail('${result.stdout}\n${result.stderr}');
+    }
   }
 
   /// Gets the variables for the Mason template.
@@ -258,6 +312,9 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'flutter_version': _flutterRelease?.version ?? '',
       'flutter_command': _flutterCommand,
       'flavors': _flavors.join(','),
+      'tests': _tests,
+      'e2e_framework': _e2eFramework,
+      'routing': _routing,
     };
   }
 
@@ -294,7 +351,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'MVC',
     ];
 
-    return logger.chooseOne(
+    return _prompts.chooseOne(
       'Select your preferred architecture:',
       choices: architectures,
       defaultValue: architectures.first,
@@ -315,11 +372,42 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'Redux',
     ];
 
-    return logger.chooseOne(
+    return _prompts.chooseOne(
       'Select your preferred state management solution:',
       choices: stateManagements,
       defaultValue: stateManagements.first,
     );
+  }
+
+  /// Asks which routing to use, unless `--routing` was passed.
+  Future<String> _promptRouting(String stateManagement) async {
+    final options = routingOptions(stateManagement);
+    if (_given('routing')) {
+      final value = (argResults['routing'] as String).toLowerCase();
+      final match = options.where((o) => o.toLowerCase() == value).firstOrNull;
+      if (match == null) {
+        throw UsageException(
+          '--routing $value is not available with $stateManagement. '
+          'Choose one of: ${options.map((o) => o.toLowerCase()).join(', ')}.',
+          usage,
+        );
+      }
+      return match;
+    }
+    if (!_interactive) return options.first;
+
+    const descriptions = {
+      'Navigator': "Navigator: Flutter's built-in named routes",
+      'go_router': 'go_router: URL-based routes (Flutter team)',
+      'auto_route': 'auto_route: generated, type-safe routes',
+      'GetX': 'GetX: GetPage routes with Get.toNamed',
+    };
+    final choice = _prompts.chooseOne(
+      'Which routing should the app use?',
+      choices: options.map((o) => descriptions[o]!).toList(),
+      defaultValue: descriptions[options.first],
+    );
+    return options.firstWhere((o) => descriptions[o] == choice);
   }
 
   /// Prompts the user for features to include.
@@ -340,13 +428,10 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     ];
 
     // Run your prompt
-    final selectedFeatures = logger.chooseAny(
-      'Select features to include (Space to select, Enter to confirm):',
+    final selectedFeatures = _prompts.chooseAny(
+      'Select features (Space selects, Enter confirms):',
       choices: features,
     );
-
-    // Restore cursor position and clear below
-    stdout.write('\x1B[u\x1B[J');
 
     if (selectedFeatures.isEmpty) {
       logger.warn('No features selected. Please select at least one feature.');
@@ -370,8 +455,8 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'Theme Manager',
     ];
 
-    final selectedModules = logger.chooseAny(
-      'Select additional modules to include:',
+    final selectedModules = _prompts.chooseAny(
+      'Select modules (Space selects, Enter confirms):',
       choices: modules,
     );
 
@@ -404,7 +489,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       'GraphQL': 'GraphQL - package:graphql client, queries and mutations',
     };
 
-    final choice = logger.chooseOne(
+    final choice = _prompts.chooseOne(
       'Select the API client for the network layer:',
       choices: apiClients.map((client) => descriptions[client]!).toList(),
       defaultValue: descriptions[apiClients.first],
@@ -534,7 +619,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     if (choices.isEmpty) return FlutterRelease.latest;
     if (choices.length == 1) return choices.values.first;
 
-    final choice = logger.chooseOne(
+    final choice = _prompts.chooseOne(
       'Which Flutter version should the project use?',
       choices: choices.keys.toList(),
       defaultValue: choices.keys.first,
@@ -549,9 +634,64 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     'dev, qa, staging, prod': ['dev', 'qa', 'staging', 'prod'],
   };
 
-  static const _reservedFlavorNames = {
-    'main', 'test', 'androidtest', 'debug', 'release', 'profile', 'runner',
-  };
+  /// Asks which tests to generate, unless `--tests` was passed
+  /// (`--tests none` for only the architecture tests).
+  Future<List<String>> _promptTests() async {
+    if (_given('tests')) {
+      final value = (argResults['tests'] as String).trim().toLowerCase();
+      if (value == 'none') return const [];
+      final names = value.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty);
+      final tests = <String>[];
+      for (final name in names) {
+        final kind = testKinds.where((k) => k.toLowerCase() == name).firstOrNull;
+        if (kind == null) {
+          throw UsageException(
+            'Unknown test type "$name". Use ${testKinds.map((k) => k.toLowerCase()).join(', ')} or none.',
+            usage,
+          );
+        }
+        if (!tests.contains(kind)) tests.add(kind);
+      }
+      return tests;
+    }
+    if (!_interactive) return defaultTests;
+
+    const descriptions = {
+      'Unit': 'Unit: models, repositories, use cases and state',
+      'Widget': 'Widget: every page renders',
+      'Golden': 'Golden: screenshots of every page (Alchemist)',
+      'E2E': 'End-to-end: the real app on a device',
+    };
+    final chosen = _prompts.chooseAny(
+      'Which tests should the app include? (Space selects, Enter confirms)',
+      choices: testKinds.map((k) => descriptions[k]!).toList(),
+      defaultValues: defaultTests.map((k) => descriptions[k]!).toList(),
+    );
+    return [
+      for (final kind in testKinds)
+        if (chosen.contains(descriptions[kind])) kind,
+    ];
+  }
+
+  /// Asks which end-to-end framework to use, unless `--e2e` was passed.
+  Future<String> _promptE2eFramework() async {
+    if (_given('e2e')) {
+      final value = (argResults['e2e'] as String).toLowerCase();
+      return value == 'patrol' ? 'Patrol' : 'integration_test';
+    }
+    if (!_interactive) return e2eFrameworks.first;
+
+    const descriptions = {
+      'integration_test': "integration_test: Flutter's built-in runner",
+      'Patrol': 'Patrol: also drives native dialogs and permissions',
+    };
+    final choice = _prompts.chooseOne(
+      'Which end-to-end framework?',
+      choices: e2eFrameworks.map((f) => descriptions[f]!).toList(),
+      defaultValue: descriptions[e2eFrameworks.first],
+    );
+    return e2eFrameworks.firstWhere((f) => descriptions[f] == choice);
+  }
 
   /// Asks whether to add build flavors and which ones, unless `--flavors`
   /// was passed (`--flavors none` for no flavors).
@@ -560,16 +700,16 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
       final value = argResults['flavors'] as String;
       final flavors = value.trim().toLowerCase() == 'none'
           ? <String>[]
-          : _parseFlavorNames(value);
-      final error = _flavorError(flavors);
+          : parseFlavorNames(value);
+      final error = flavorNamesError(flavors);
       if (error != null) throw UsageException(error, usage);
       return flavors;
     }
     if (!_interactive) return const [];
 
     const custom = 'Custom names...';
-    final choice = logger.chooseOne(
-      'Add build flavors? (separate app ID, name and .env per environment)',
+    final choice = _prompts.chooseOne(
+      'Add build flavors? (own app ID, name and .env each)',
       choices: [..._flavorPresets.keys, custom],
       defaultValue: _flavorPresets.keys.first,
     );
@@ -580,33 +720,11 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
         'Flavor names, comma-separated (first is the default):',
         defaultValue: 'dev,prod',
       );
-      final flavors = _parseFlavorNames(input);
-      final error = _flavorError(flavors);
+      final flavors = parseFlavorNames(input);
+      final error = flavorNamesError(flavors);
       if (error == null) return flavors;
       logger.err(error);
     }
-  }
-
-  List<String> _parseFlavorNames(String value) => value
-      .split(',')
-      .map((name) => name.trim().toLowerCase())
-      .where((name) => name.isNotEmpty)
-      .toSet()
-      .toList();
-
-  String? _flavorError(List<String> flavors) {
-    for (final name in flavors) {
-      if (!RegExp(r'^[a-z][a-z0-9]*$').hasMatch(name)) {
-        return 'Invalid flavor "$name": use lowercase letters and digits, starting with a letter.';
-      }
-      if (_reservedFlavorNames.contains(name)) {
-        return 'Flavor "$name" is reserved by Android or Xcode; pick another name.';
-      }
-    }
-    if (flavors.length == 1) {
-      return 'Give at least two flavors, or none.';
-    }
-    return null;
   }
 
   /// Displays a summary of the project configuration.
@@ -628,11 +746,15 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     }
     logger.info('   Architecture: $architecture');
     logger.info('   State Management: $stateManagement');
+    logger.info('   Routing: $_routing');
     logger.info('   Features: ${features.join(", ")}');
     logger.info('   Additional Modules: ${modules.join(", ")}');
     if (_apiClient != null) logger.info('   API Client: $_apiClient');
     logger.info(
       '   Flavors: ${_flavors.isEmpty ? 'none' : '${_flavors.join(', ')} (default: ${_flavors.first})'}',
+    );
+    logger.info(
+      '   Tests: ${[..._tests.map((t) => t == 'E2E' ? 'E2E ($_e2eFramework)' : t), 'architecture'].join(', ')}',
     );
     logger.info('');
   }
