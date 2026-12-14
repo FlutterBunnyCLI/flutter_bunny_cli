@@ -1,0 +1,128 @@
+name: Release
+
+# Runs when a v* tag is pushed (auto_tag_generation.yml tags each pubspec
+# version bump on main), or by hand for an existing tag. It:
+#   1. builds native executables for macOS (arm64, Intel) and Linux (x64)
+#   2. publishes a GitHub release with the changelog section and archives
+#   3. writes Formula/flutter_bunny.rb to demola234/homebrew-tap
+#
+# Publishing to pub.dev stays manual: `dart pub publish`.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, e.g. v2.0.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
+          - os: ubuntu-latest
+            target: linux-x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - name: Compile
+        run: |
+          mkdir -p dist
+          dart compile exe bin/flutter_bunny.dart -o dist/flutter_bunny
+      - name: Check the version matches the tag
+        run: |
+          version="$(dist/flutter_bunny --version | tail -n 1)"
+          echo "flutter_bunny --version: $version"
+          test "v$version" = "$TAG"
+      - name: Archive
+        run: tar -C dist -czf "flutter_bunny-$TAG-${{ matrix.target }}.tar.gz" flutter_bunny
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter_bunny-${{ matrix.target }}
+          path: flutter_bunny-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release and Homebrew formula
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      # The default branch's tooling and changelog (they may be newer than
+      # the tag when releasing an existing tag by hand).
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "Release $TAG" > notes.md; fi
+          cat notes.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.tar.gz --clobber
+          else
+            gh release create "$TAG" dist/*.tar.gz --title "$TAG" --notes-file notes.md --verify-tag
+          fi
+
+      - name: Write Homebrew formula
+        run: |
+          dart run tool/homebrew_formula.dart \
+            --version "${TAG#v}" \
+            --dist dist \
+            --repo "${{ github.repository }}" \
+            --out flutter_bunny.rb
+          cat flutter_bunny.rb
+
+      - name: Check out the tap
+        uses: actions/checkout@v4
+        with:
+          repository: demola234/homebrew-tap
+          path: homebrew-tap
+          token: ${{ secrets.GH_PAT }}
+
+      - name: Update the formula in the tap
+        working-directory: homebrew-tap
+        run: |
+          mkdir -p Formula
+          cp ../flutter_bunny.rb Formula/flutter_bunny.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/flutter_bunny.rb
+          if git diff --cached --quiet; then
+            echo "Formula already up to date"
+          else
+            git commit -m "flutter_bunny ${TAG#v}"
+            git push
+          fi

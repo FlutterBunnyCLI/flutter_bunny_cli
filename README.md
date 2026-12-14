@@ -39,9 +39,10 @@ Make sure the pub cache bin directory is in your PATH.
 ### Using Homebrew (macOS)
 
 ```bash
-brew tap demola234/homebrew-tap
-brew install flutter_bunny
+brew install demola234/tap/flutter_bunny
 ```
+
+Homebrew installs a prebuilt binary for macOS (Apple Silicon and Intel) and Linux (x64), so Dart isn't needed.
 
 ---
 
