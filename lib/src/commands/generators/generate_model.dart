@@ -14,15 +14,9 @@ import '../../common/string_utils.dart';
 
 /// Command to generate model classes with different serialization options.
 class GenerateModelCommand extends Command<int> {
-  GenerateModelCommand({
-    required Logger logger,
-  }) : _logger = logger {
+  GenerateModelCommand({required Logger logger}) : _logger = logger {
     argParser
-      ..addOption(
-        'name',
-        abbr: 'n',
-        help: 'Name of the model class',
-      )
+      ..addOption('name', abbr: 'n', help: 'Name of the model class')
       ..addOption(
         'directory',
         abbr: 'd',
@@ -42,10 +36,7 @@ class GenerateModelCommand extends Command<int> {
         help: 'Use interactive mode to configure model',
         defaultsTo: true,
       )
-      ..addOption(
-        'json',
-        help: 'JSON sample to generate model from',
-      );
+      ..addOption('json', help: 'JSON sample to generate model from');
   }
 
   /// Logger for console output.
@@ -132,8 +123,9 @@ class GenerateModelCommand extends Command<int> {
 
       if (useJson) {
         // Check if a file was provided
-        final useFile =
-            _logger.confirm('Do you want to load JSON from a file?');
+        final useFile = _logger.confirm(
+          'Do you want to load JSON from a file?',
+        );
 
         if (useFile) {
           final filePath = _logger.prompt('Enter file path:');
@@ -150,8 +142,9 @@ class GenerateModelCommand extends Command<int> {
             return ExitCode.ioError.code;
           }
         } else {
-          _logger
-              .info('Enter/paste JSON sample (press Enter twice when done):');
+          _logger.info(
+            'Enter/paste JSON sample (press Enter twice when done):',
+          );
           final lines = <String>[];
           String? line;
 
@@ -268,8 +261,9 @@ class GenerateModelCommand extends Command<int> {
     required String serializationMethod,
     required Map<String, dynamic> jsonMap,
   }) async {
-    final progress =
-        _logger.progress('Generating $mainModelName and related models');
+    final progress = _logger.progress(
+      'Generating $mainModelName and related models',
+    );
 
     try {
       // Create directory if it doesn't exist

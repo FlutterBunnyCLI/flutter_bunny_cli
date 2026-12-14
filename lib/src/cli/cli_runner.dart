@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:universal_io/io.dart';
 
 import '../common/cli_exception.dart';
+import '../flutter/flutter_sdk.dart';
 
 part 'package_runner.dart';
 
@@ -104,7 +105,6 @@ class CliRunner {
   }
 
   // static Future<bool> installFlutterPackages() {}
-
   static Iterable<Future<T>> runWhere<T>({
     required Future<T> Function(FileSystemEntity) run,
     required bool Function(FileSystemEntity) where,

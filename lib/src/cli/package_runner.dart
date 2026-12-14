@@ -63,15 +63,23 @@ class PackageRunner {
             logger.progress('Running "flutter pub get" in $path');
 
         try {
+          final (flutter, prefix) = await FlutterSdk.flutterInvocation(cwd);
           final result = await cliRunner.runCommand(
-            'flutter',
-            ['pub', 'get'],
+            flutter,
+            [...prefix, 'pub', 'get'],
             dir: cwd,
             log: logger,
           );
+          if (result.exitCode == 0) {
+            installProgress.complete();
+          } else {
+            installProgress.fail('"flutter pub get" failed in $path');
+            logger.err('${result.stderr}');
+          }
           return result;
-        } finally {
-          installProgress.complete();
+        } catch (_) {
+          installProgress.fail('"flutter pub get" failed in $path');
+          rethrow;
         }
       },
       cwd: cwd,
@@ -108,13 +116,28 @@ class PackageRunner {
     );
 
     try {
-      final result = await cliRunner.runCommand(
-        'flutter',
-        arguments,
+      final (flutter, prefix) = await FlutterSdk.flutterInvocation(cwd);
+      var result = await cliRunner.runCommand(
+        flutter,
+        [...prefix, ...arguments],
         dir: cwd,
         log: logger,
         shouldThrowOnError: false,
       );
+
+      // Some Flutter SDKs can't AOT-compile the build script ("does not
+      // support build hooks"); build_runner works in JIT mode there.
+      if (result.exitCode != 0 &&
+          '${result.stdout}${result.stderr}'
+              .contains('does not support build hooks')) {
+        result = await cliRunner.runCommand(
+          flutter,
+          [...prefix, ...arguments, '--force-jit'],
+          dir: cwd,
+          log: logger,
+          shouldThrowOnError: false,
+        );
+      }
 
       if (result.exitCode != 0) {
         buildProgress.fail('Build runner failed: ${result.stderr}');
@@ -144,15 +167,17 @@ class PackageRunner {
   /// [cwd] is the working directory to run in.
   /// [recursive] determines whether to run recursively.
   /// [ignore] is a set of patterns to ignore.
+  /// [codes] limits the fixes to these diagnostic codes; all when empty.
   static Future<void> applyFixes({
     required Logger logger,
     required CliRunner cliRunner,
     String cwd = '.',
     bool recursive = false,
     Set<String> ignore = const {},
+    List<String> codes = const [],
   }) async {
     if (!recursive) {
-      await _applyFixToDirectory(cwd, logger, cliRunner);
+      await _applyFixToDirectory(cwd, logger, cliRunner, codes);
       return;
     }
 
@@ -164,7 +189,7 @@ class PackageRunner {
 
     await Future.wait(
       directoriesToFix
-          .map((dir) => _applyFixToDirectory(dir, logger, cliRunner)),
+          .map((dir) => _applyFixToDirectory(dir, logger, cliRunner, codes)),
     );
   }
 
@@ -173,6 +198,7 @@ class PackageRunner {
     String directory,
     Logger logger,
     CliRunner cliRunner,
+    List<String> codes,
   ) async {
     final pubspec = File(p.join(directory, 'pubspec.yaml'));
     if (!pubspec.existsSync()) {
@@ -181,7 +207,7 @@ class PackageRunner {
 
     await cliRunner.runCommand(
       'dart',
-      ['fix', '--apply'],
+      ['fix', '--apply', for (final code in codes) '--code=$code'],
       dir: directory,
       log: logger,
     );

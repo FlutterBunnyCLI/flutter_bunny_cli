@@ -2,6 +2,7 @@ import 'package:mason_logger/mason_logger.dart';
 import 'package:universal_io/io.dart';
 
 import '../cli/cli_runner.dart';
+import '../flutter/flutter_sdk.dart';
 
 /// Runs `flutter pub get` in the [outputDir].
 ///
@@ -54,7 +55,34 @@ Future<bool> installFlutterPackages(
   }
 }
 
-/// Runs `dart fix --apply` in the [outputDir].
+/// Fixes applied to a new project. Deliberately not every fix:
+/// `deprecated_member_use` would move only some files from
+/// `package:flutter/material.dart` to `package:material_ui` on Flutter
+/// 3.47+, leaving two incompatible copies of the Material types.
+const newProjectFixCodes = [
+  'always_declare_return_types',
+  'directives_ordering',
+  'prefer_const_constructors',
+  'prefer_const_declarations',
+  'prefer_const_literals_to_create_immutables',
+  'prefer_final_fields',
+  'prefer_final_in_for_each',
+  'prefer_final_locals',
+  'prefer_single_quotes',
+  'require_trailing_commas',
+  'sort_child_properties_last',
+  'unnecessary_await_in_return',
+  'unnecessary_const',
+  'unnecessary_lambdas',
+  'unnecessary_new',
+  'unnecessary_parenthesis',
+  'unnecessary_this',
+  'unnecessary_to_list_in_spreads',
+  'unused_import',
+  'use_super_parameters',
+];
+
+/// Runs `dart fix --apply` in the [outputDir] for [newProjectFixCodes].
 Future<void> applyDartFixes(
   Logger logger,
   Directory outputDir, {
@@ -79,6 +107,7 @@ Future<void> applyDartFixes(
         cliRunner: CliRunner(),
         recursive: recursive,
         logger: logger,
+        codes: newProjectFixCodes,
       );
       fixProgress.complete('Dart fixes applied successfully');
     } catch (e) {
@@ -98,9 +127,10 @@ Future<bool> runPubGetInDir(
   CliRunner cliRunner,
 ) async {
   try {
+    final (flutter, prefix) = await FlutterSdk.flutterInvocation(directory);
     final result = await cliRunner.runCommand(
-      'flutter',
-      ['pub', 'get'],
+      flutter,
+      [...prefix, 'pub', 'get'],
       log: logger,
       shouldThrowOnError: false,
       dir: directory,

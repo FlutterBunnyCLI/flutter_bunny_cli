@@ -6,7 +6,6 @@ Future<String> fetch(String url, {Map<String, String>? headers}) async {
   final client = HttpClient();
 
   // Add headers to request
-
   final request = await client.getUrl(Uri.parse(url));
 
   // Add headers to request

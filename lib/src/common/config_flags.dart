@@ -89,7 +89,6 @@ mixin ArgParserConfiguration {
           'clean_architecture',
           'mvvm',
           'mvc',
-          'feature_driven',
         ],
         defaultsTo: defaultArchitecture,
       )
@@ -129,6 +128,63 @@ mixin ArgParserConfiguration {
           'theme_manager',
         ],
         defaultsTo: defaultModules,
+      )
+
+      ..addOption(
+        'flutter-version',
+        help: 'Flutter release to create the project with, e.g. 3.38 or '
+            '3.38.10 (3.32 to 3.50). Other than the Flutter on PATH, '
+            'versions are installed and pinned with FVM. Prompts when omitted.',
+      )
+      ..addOption(
+        'flavors',
+        help: 'Comma-separated build flavors, first is the default '
+            '(e.g. dev,staging,prod), or "none". Prompts when omitted.',
+      )
+      ..addOption(
+        'routing',
+        help: 'How the app navigates between screens. Prompts when omitted; '
+            'defaults to navigator (getx for GetX apps).',
+        allowed: ['navigator', 'go_router', 'auto_route', 'getx'],
+        allowedHelp: {
+          'navigator': "Flutter's built-in named routes",
+          'go_router': 'go_router (URL-based routes)',
+          'auto_route': 'auto_route (generated, type-safe routes)',
+          'getx': 'GetX routing (GetX apps only)',
+        },
+      )
+      ..addOption(
+        'tests',
+        help: 'Comma-separated tests to generate: unit, widget, golden, e2e '
+            '(or "none"). Static analysis and architecture tests are always '
+            'added. Prompts when omitted; defaults to unit,widget.',
+      )
+      ..addOption(
+        'e2e',
+        help: 'End-to-end framework when e2e tests are chosen.',
+        allowed: ['integration_test', 'patrol'],
+        allowedHelp: {
+          'integration_test': "Flutter's built-in integration_test",
+          'patrol': 'Patrol (native dialogs, permissions), set up for Android and iOS',
+        },
+      )
+      ..addFlag(
+        'yes',
+        abbr: 'y',
+        negatable: false,
+        help: 'Skip the confirmation prompt.',
+      )
+      ..addOption(
+        'api-client',
+        help: 'HTTP client for the network layer. Prompts when omitted.',
+        allowed: ['dio', 'http', 'retrofit', 'chopper', 'graphql'],
+        allowedHelp: {
+          'dio': 'Dio ApiClient wrapper with interceptors',
+          'http': 'package:http with an authenticated BaseClient',
+          'retrofit': 'Dio + generated @RestApi services',
+          'chopper': 'Generated @ChopperApi services',
+          'graphql': 'package:graphql client, queries and mutations',
+        },
       )
 
       // Mode options
