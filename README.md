@@ -345,6 +345,19 @@ flutter_bunny doctor
 flutter_bunny update
 ```
 
+### 16 KB memory pages (Android)
+
+From 1 February 2027, Google Play rejects app updates whose 64-bit native libraries don't support 16 KB memory pages. `flutter_bunny doctor` checks your newest release build in `build/app/outputs/` (or the file you pass) and names the plugin or dependency behind each library that isn't ready:
+
+```bash
+flutter build appbundle --release
+flutter_bunny doctor --project-only
+# or a specific file
+flutter_bunny doctor --android-artifact build/app/outputs/flutter-apk/app-release.apk
+```
+
+It checks that every loadable ELF segment is aligned to 16 KB and, in APKs, that uncompressed libraries start at a 16 KB offset. 32-bit ABIs are exempt.
+
 ---
 
 ## 🎨 Configuration and Custom Templates
