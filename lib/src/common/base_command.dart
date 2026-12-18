@@ -143,6 +143,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     if (!flutterOk) return ExitCode.unavailable.code;
     final architecture = await _promptArchitecture();
     final stateManagement = await _promptStateManagement();
+    _warnIfDeprecated(architecture, stateManagement);
     _routing = await _promptRouting(stateManagement);
     final features = await _promptFeatures();
     final modules = await _promptModules();
@@ -347,6 +348,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     }
     final architectures = [
       'Clean Architecture',
+      'Feature-First',
       'MVVM',
       'MVC',
     ];
@@ -358,10 +360,38 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
     );
   }
 
+  /// Architectures and state management solutions that still work but are
+  /// removed in Flutter Bunny 3.0, with what to use instead.
+  static const deprecatedChoices = {
+    'MVC': 'Feature-First or MVVM',
+    'MobX': 'Bloc or Riverpod',
+    'Redux': 'Bloc or Riverpod',
+  };
+
+  void _warnIfDeprecated(String architecture, String stateManagement) {
+    for (final choice in [architecture, stateManagement]) {
+      final instead = deprecatedChoices[choice];
+      if (instead == null) continue;
+      logger.warn(
+        '$choice is deprecated and will be removed in Flutter Bunny 3.0. '
+        'Consider $instead.',
+      );
+    }
+  }
+
   /// Prompts the user for a state management solution.
   Future<String> _promptStateManagement() async {
     if (_given('state-management') || !_interactive) {
-      return _stateManagementFlags[argResults['state-management'] as String]!;
+      final value = argResults['state-management'] as String;
+      final stateManagement = _stateManagementFlags[value.toLowerCase()];
+      if (stateManagement == null) {
+        throw UsageException(
+          'Unknown state management "$value". Choose one of: '
+          '${_stateManagementFlags.keys.join(', ')}.',
+          usage,
+        );
+      }
+      return stateManagement;
     }
     final stateManagements = [
       'Provider',
@@ -499,6 +529,7 @@ abstract class BaseCommand extends Command<int> with ArgParserConfiguration {
 
   static const _architectureFlags = {
     'clean_architecture': 'Clean Architecture',
+    'feature_first': 'Feature-First',
     'mvvm': 'MVVM',
     'mvc': 'MVC',
   };

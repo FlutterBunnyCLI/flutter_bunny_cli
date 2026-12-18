@@ -14,7 +14,7 @@ A powerful CLI tool for creating and managing Flutter applications with best pra
 Flutter Bunny is an opinionated CLI tool that helps you create, manage, and maintain Flutter applications with a focus on:
 
 - **Best practices** — Follow Flutter community best practices
-- **Consistent architecture** — Choose Clean Architecture, MVVM, or MVC
+- **Consistent architecture** — Choose Clean Architecture, Feature-First or MVVM (MVC is deprecated)
 - **Rapid development** — Generate components quickly
 - **Testing support** — Templates for unit, widget, and integration tests
 - **Project maintenance** — Keep your project organized and up-to-date
@@ -73,7 +73,7 @@ You'll be guided through selecting:
 
 - Project name
 - Flutter version (3.32 to 3.50)
-- Architecture pattern (Clean Architecture, MVVM, MVC)
+- Architecture pattern (Clean Architecture, Feature-First, MVVM; MVC is deprecated)
 - State management (Provider, Riverpod, Bloc, etc.)
 - Routing (Navigator, go_router, auto_route, or GetX routing for GetX apps)
 - Features and modules to include
@@ -101,8 +101,8 @@ flutter_bunny create app --no-interactive --yes \
 | Option | Values |
 |:---|:---|
 | `--flutter-version` | `3.32` to `3.50` (minor line or full version). Versions other than the Flutter on your PATH are installed and pinned with [FVM](https://fvm.app) |
-| `--architecture` | `clean_architecture`, `mvvm`, `mvc` |
-| `--state-management` | `provider`, `riverpod`, `bloc`, `getx`, `mobx`, `redux` |
+| `--architecture` | `clean_architecture`, `feature_first`, `mvvm`, `mvc` (deprecated) |
+| `--state-management` | `provider`, `riverpod` (3.x with `@riverpod` code generation), `bloc`, `getx`, `mobx` (deprecated), `redux` (deprecated) |
 | `--routing` | `navigator` (default), `go_router`, `auto_route`; GetX apps: `getx` (default) or `navigator` |
 | `--features` | `authentication`, `user_profile`, `settings`, `dashboard` |
 | `--modules` | `network_layer`, `localization`, `push_notifications`, `theme_manager` |
@@ -273,6 +273,30 @@ lib/
 └── main.dart
 ```
 
+### Feature-First
+
+Each feature is a self-contained slice. There is no use-case layer; repositories are registered in get_it.
+
+```
+lib/
+├── app/
+├── core/
+│   ├── di/injector.dart
+│   ├── network/
+│   └── utils/
+├── features/
+│   └── authentication/
+│       ├── domain/models/authentication_model.dart
+│       ├── data/authentication_repository.dart
+│       └── presentation/
+│           ├── pages/
+│           ├── widgets/
+│           └── bloc/ | providers/ | controllers/
+└── main.dart
+```
+
+The architecture rules keep `domain/` free of Flutter, data and state-management imports, keep `data/` free of UI, and stop features from importing each other.
+
 ### MVVM
 
 ```
@@ -286,7 +310,9 @@ lib/
 └── main.dart
 ```
 
-### MVC
+### MVC (deprecated)
+
+MVC, MobX and Redux still work but print a warning, and will be removed in Flutter Bunny 3.0.
 
 ```
 lib/

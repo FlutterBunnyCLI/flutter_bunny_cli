@@ -35,6 +35,7 @@ class Scenario {
     this.routing,
     this.expectFiles = const [],
     this.expectMissing = const [],
+    this.expectOutput = const [],
   });
 
   final String name;
@@ -54,6 +55,9 @@ class Scenario {
   final String? routing;
   final List<String> expectFiles;
   final List<String> expectMissing;
+
+  /// Text the CLI must print (stdout or stderr), such as warnings.
+  final List<String> expectOutput;
 
   List<String> args(String outputDir) => [
         'create',
@@ -101,6 +105,10 @@ const _scenarios = [
       'test/architecture/architecture_test.dart',
       'test/features/authentication/authentication_repository_test.dart',
       'test/features/authentication/authentication_page_test.dart',
+      'lib/features/authentication/presentation/bloc/authentication_bloc.dart',
+      'lib/features/authentication/presentation/bloc/authentication_event.dart',
+      'lib/features/authentication/presentation/bloc/authentication_state.dart',
+      'test/features/authentication/authentication_bloc_test.dart',
       'test/goldens/authentication_page_golden_test.dart',
       'test/goldens/ci/authentication_page.png',
       'test/core/config/app_config_test.dart',
@@ -130,6 +138,7 @@ const _scenarios = [
       'lib/core/routes/app_router.gr.dart',
       'lib/core/network/services/post_api.dart',
       'lib/core/network/services/post_api.g.dart',
+      'lib/features/authentication/viewmodels/authentication_viewmodel.g.dart',
       'test/features/authentication/authentication_viewmodel_test.dart',
       'test/features/authentication/authentication_view_test.dart',
     ],
@@ -150,12 +159,34 @@ const _scenarios = [
     tests: 'golden,e2e',
     e2e: 'integration_test',
     routing: 'navigator',
+    expectOutput: ['MVC is deprecated'],
     expectFiles: [
       'lib/app/feature_menu.dart',
       'test/goldens/ci/authentication_view.png',
       'integration_test/app_test.dart',
       'lib/core/network/graphql_factory.dart',
       'lib/core/config/app_config.dart',
+    ],
+  ),
+  Scenario(
+    'feature_riverpod_http',
+    architecture: 'feature_first',
+    stateManagement: 'riverpod',
+    modules: ['network_layer', 'theme_manager'],
+    apiClient: 'http',
+    routing: 'go_router',
+    expectFiles: [
+      'lib/core/di/injector.dart',
+      'lib/core/network/network_providers.g.dart',
+      'lib/features/authentication/domain/models/authentication_model.dart',
+      'lib/features/authentication/data/authentication_repository.dart',
+      'lib/features/authentication/presentation/pages/authentication_page.dart',
+      'lib/features/authentication/presentation/providers/authentication_provider.g.dart',
+      'test/features/authentication/authentication_model_test.dart',
+    ],
+    expectMissing: [
+      'lib/infrastructure',
+      'lib/features/authentication/domain/usecases',
     ],
   ),
   Scenario(
@@ -203,8 +234,19 @@ void main() {
       FileSystemEntityType.notFound;
 
   /// Creates the app, then checks it like CI would.
-  Future<String> createAndVerify(List<String> args, String name) async {
+  Future<String> createAndVerify(
+    List<String> args,
+    String name, {
+    List<String> expectOutput = const [],
+  }) async {
     final result = await runCommand(args);
+    for (final text in expectOutput) {
+      expect(
+        '${result.stdout}\n${result.stderr}',
+        contains(text),
+        reason: 'expected the CLI to print "$text"',
+      );
+    }
     expect(
       result.exitCode,
       0,
@@ -311,6 +353,7 @@ void main() {
         final projectDir = await createAndVerify(
           scenario.args(tempDir.path),
           scenario.name,
+          expectOutput: scenario.expectOutput,
         );
 
         for (final path in scenario.expectFiles) {
