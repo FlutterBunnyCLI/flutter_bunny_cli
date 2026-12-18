@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `doctor` checks Android release builds for 16 KB memory page support, which Google Play requires for app updates from 1 February 2027. It reads the newest APK or AAB in `build/app/outputs/` (or `--android-artifact <path>`), checks every 64-bit native library's ELF alignment and, in APKs, its zip alignment, and names the plugin or dependency that ships each library that isn't ready.
+- Feature-First architecture (`--architecture feature_first`): each feature has `domain/models`, a `data` repository and `presentation`, with repositories registered in get_it (`lib/core/di/injector.dart`) and architecture rules for the layers.
+
+### Changed
+- Riverpod apps use code generation: `@riverpod` notifiers and providers with `riverpod_annotation` and `riverpod_generator`. Provider names are unchanged, except MVVM and MVC view models and controllers, which are now `<feature>ViewModelProvider` and `<feature>ControllerProvider`.
+
+### Deprecated
+- MVC architecture and MobX and Redux state management print a warning and will be removed in 3.0.
+
+### Fixed
+- Bloc apps now get a bloc, events and states for each feature, with a unit test. Before, the template checked for `BLoC` while `create` passed `Bloc`, so no Bloc files were generated.
+- A saved `defaults.state_management` with different casing (such as `BLoC`) no longer crashes `create`.
 
 ## [2.0.0] - 2026-12-14
 

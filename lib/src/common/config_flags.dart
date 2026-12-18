@@ -36,12 +36,16 @@ mixin ArgParserConfiguration {
         architecture ??
         'clean_architecture';
 
-    final defaultStateManagement = config?.getValue<String>(
-          'defaults.state_management',
-          defaultValue: stateManagement ?? 'provider',
-        ) ??
-        stateManagement ??
-        'provider';
+    // Saved configs may use older spellings such as `BLoC`; flag values
+    // are lowercase.
+    final defaultStateManagement = (config?.getValue<String>(
+              'defaults.state_management',
+              defaultValue: stateManagement ?? 'provider',
+            ) ??
+            stateManagement ??
+            'provider')
+        .trim()
+        .toLowerCase();
 
     final defaultFeatures = config
             ?.getValue<List<dynamic>>(
@@ -87,9 +91,19 @@ mixin ArgParserConfiguration {
         help: 'The architectural pattern to use for the project.',
         allowed: [
           'clean_architecture',
+          'feature_first',
           'mvvm',
           'mvc',
         ],
+        allowedHelp: {
+          'clean_architecture':
+              'Entities, use cases and repositories per feature',
+          'feature_first':
+              'Lean slices per feature: domain models, a data repository, '
+                  'presentation',
+          'mvvm': 'Models, views and view models',
+          'mvc': 'Deprecated; removed in Flutter Bunny 3.0',
+        },
         defaultsTo: defaultArchitecture,
       )
       ..addOption(
@@ -103,6 +117,10 @@ mixin ArgParserConfiguration {
           'mobx',
           'redux',
         ],
+        allowedHelp: {
+          'mobx': 'Deprecated; removed in Flutter Bunny 3.0',
+          'redux': 'Deprecated; removed in Flutter Bunny 3.0',
+        },
         defaultsTo: defaultStateManagement,
       )
 
